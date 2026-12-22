@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Wraps the real CLI so tests can make one command fail or change a role mid-run.
+if [[ -n "${FAIL_COMMAND:-}" && "$1 $2" == "$FAIL_COMMAND" ]]; then
+  echo "An error occurred (AccessDenied) when calling the operation: simulated" >&2
+  exit 254
+fi
+if [[ -n "${EDIT_AFTER_FIRST_READ:-}" && "$1 $2" == "iam get-role" && ! -e "$EDIT_AFTER_FIRST_READ" ]]; then
+  /usr/local/bin/aws "$@"
+  touch "$EDIT_AFTER_FIRST_READ"
+  exec /usr/local/bin/aws iam update-assume-role-policy --role-name "$4" --policy-document "$EDIT_POLICY"
+fi
+exec /usr/local/bin/aws "$@"
