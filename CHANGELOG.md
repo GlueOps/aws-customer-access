@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/GlueOps/aws-customer-access/compare/v1.0.1...v2.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* running the script on an existing role now removes the trust that GlueOps' old access key uses. OpenTofu and kubectl stop working with that key straight away, so be ready to use the hub first. See "Migrate an account from access keys" in the README.
+
+### Features
+
+* remove the role's old trust in its own account ([#5](https://github.com/GlueOps/aws-customer-access/issues/5)) ([2bcbac3](https://github.com/GlueOps/aws-customer-access/commit/2bcbac3a5893153ec7603cbc0c3f8175ae468cb9))
+
 ## [1.0.1](https://github.com/GlueOps/aws-customer-access/compare/v1.0.0...v1.0.1) (2026-12-22)
 
 
