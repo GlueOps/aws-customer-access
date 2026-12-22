@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gives GlueOps access to one AWS account through an IAM role. See README.md.
 set -euo pipefail
+umask 077
 
 VERSION="0.0.0" # x-release-please-version
 DEFAULT_ROLE_NAME="glueops-captain-role"
@@ -115,14 +116,26 @@ stop_if_unsupported() {
   fi
 }
 
+# Saves the account's IAM users, groups, roles and policies, so any change can be reverted by hand.
+backup_iam() {
+  backup_dir="$HOME/glueops-backup-$tenant_account_id-$(date -u +%Y%m%dT%H%M%SZ)"
+  # The CLI can exit 0 after a partial write, such as on a full disk, so check that the file is complete.
+  if ! mkdir "$backup_dir" || ! aws iam get-account-authorization-details --output json \
+    --filter User Role Group LocalManagedPolicy >"$backup_dir/iam-details.json" \
+    || ! jq -es '.[0].RoleDetailList' "$backup_dir/iam-details.json" >/dev/null; then
+    die "could not back up the current IAM settings. No changes made."
+  fi
+  say "Current IAM settings saved in $backup_dir"
+}
+
 write_trust() {
   local current backup
   current=$(get_role | jq -S '.AssumeRolePolicyDocument')
   if [[ "$current" != "$(jq -S . <<<"$old_policy")" ]]; then
     die "the trust policy changed while this script was running. No changes made. Run it again."
   fi
-  backup=$(mktemp "$HOME/$role_name-trust-policy.XXXXXX")
-  printf '%s\n' "$old_policy" >"$backup"
+  backup="$backup_dir/trust-policy.json"
+  printf '%s\n' "$old_policy" >"$backup" || die "could not save the old trust policy. No changes made."
   aws iam update-assume-role-policy --role-name "$role_name" --policy-document "$new_policy" >&2 \
     || die "could not update the trust policy. The old one is unchanged."
   say "Trust policy updated. To undo it, run:"
@@ -194,6 +207,7 @@ setup_role() {
     say "$new_policy"
     say ""
     confirm "Create this role in account $tenant_account_id?"
+    backup_iam
     role_arn=$(aws iam create-role --role-name "$role_name" --description "GlueOps access" \
       --assume-role-policy-document "$new_policy" --query Role.Arn --output text) \
       || die "could not create the role."
@@ -273,8 +287,13 @@ setup_role() {
   say ""
   confirm "Apply this to account $tenant_account_id?"
 
+  backup_iam
   if [[ "$trust_ok" == false ]]; then write_trust; fi
-  if [[ "$has_admin" == false ]]; then attach_admin; fi
+  if [[ "$has_admin" == false ]]; then
+    attach_admin
+    say "AdministratorAccess attached. To undo it, run:"
+    say "  aws iam detach-role-policy --role-name '$role_name' --policy-arn '$admin_policy_arn'"
+  fi
   finish "$role_arn"
 }
 

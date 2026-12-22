@@ -43,9 +43,18 @@ When it finishes, send GlueOps the role ARN and external ID it prints. Neither i
 
 ### If the role already exists
 
-The script updates it in place and keeps all other trust. It saves the old trust policy in your home directory and prints the command to restore it. It stops without changing anything if the policy is one it does not know how to edit safely.
+The script updates it in place and keeps all other trust. It prints a command to undo each change. It stops without changing anything if the policy is one it does not know how to edit safely.
 
 Running it again is safe: if everything is already set up, it changes nothing.
+
+### Backups
+
+Before changing anything, the script saves a folder in your home directory, such as `~/glueops-backup-111122223333-20260102T030405Z`:
+
+- `iam-details.json`: the account's IAM users, groups, roles and policies, as they were.
+- `trust-policy.json`: the role's old trust policy, if it changed.
+
+The folder has no passwords or secret keys, but it does describe who has access to your account, so keep it private. **Download it if you ran this in CloudShell**: AWS deletes CloudShell files after 120 days without use, or when the session ends if CloudShell runs in a VPC.
 
 ## Remove the old user and key
 

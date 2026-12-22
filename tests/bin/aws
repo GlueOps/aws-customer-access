@@ -4,6 +4,10 @@ if [[ -n "${FAIL_COMMAND:-}" && "$1 $2" == "$FAIL_COMMAND" ]]; then
   echo "An error occurred (AccessDenied) when calling the operation: simulated" >&2
   exit 254
 fi
+if [[ -n "${TRUNCATED_BACKUP:-}" && "$2" == "get-account-authorization-details" ]]; then
+  printf '%s' "$TRUNCATED_BACKUP"
+  exit 0
+fi
 if [[ -n "${EDIT_AFTER_FIRST_READ:-}" && "$1 $2" == "iam get-role" && ! -e "$EDIT_AFTER_FIRST_READ" ]]; then
   /usr/local/bin/aws "$@"
   touch "$EDIT_AFTER_FIRST_READ"

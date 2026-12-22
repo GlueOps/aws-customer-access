@@ -21,7 +21,7 @@ moto does not enforce trust policies or external IDs. After changing the trust p
 
 - This repo is public. GlueOps' production hub account ID belongs in the README. Never commit customer names, real tenant account IDs or external IDs.
 - Never delete or recreate an existing role: EKS cluster admin is tied to the role that created the cluster.
-- Never write to AWS before the user confirms, and only treat `NoSuchEntity` as "role absent".
+- Never write to AWS before the user confirms and the backup succeeds, and only treat `NoSuchEntity` as "role absent".
 - Releases are immutable, so a fix always needs a new release. release-please updates the version in `setup-role.sh` and `README.md`.
 - Use Conventional Commits.
 

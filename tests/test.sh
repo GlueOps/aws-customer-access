@@ -35,6 +35,7 @@ expect_code() { [[ $code -eq $1 ]] || fail "expected exit $1"; }
 expect_err() { [[ "$err" == *"$1"* ]] || fail "expected message: $1"; }
 expect_no_err() { [[ "$err" != *"$1"* ]] || fail "unexpected message: $1"; }
 expect_out() { [[ "$out" == "Role ARN:    arn:aws:iam::$TENANT:role/$ROLE"$'\n'"External ID: $1" ]] || fail "expected the ARN and external ID $1, got: $out"; }
+backups() { find "$HOME" -maxdepth 1 -name "glueops-backup-$TENANT-*"; }
 # Compares principals and external IDs, which is what decides access.
 expect_trust() {
   local got; got=$(trust | jq -c '[.Statement | if type=="array" then .[] else . end | [(.Principal.AWS | if type=="array" then .[0] else . end), .Condition.StringEquals["sts:ExternalId"]]]')
@@ -55,7 +56,7 @@ test_default_role_name() {
 test_prompts_for_missing_values() {
   run "$(printf '%s\n' bad $TENANT $HUB y)" --external-id $ID --role-name "$ROLE"; expect_code 0; expect_err "Try again"; expect_trust "[$T_HUB]"
 }
-test_declined_create() { setup n; expect_code 1; expect_err "No changes made"; trust 2>/dev/null && fail "role was created"; return 0; }
+test_declined_create() { setup n; expect_code 1; expect_err "No changes made"; [[ -z "$(backups)" ]] || fail "backup made after n"; trust 2>/dev/null && fail "role was created"; return 0; }
 test_no_answer_is_no() {
   out=$(bash setup-role.sh --tenant-account-id $TENANT --hub-account-id $HUB --external-id $ID --role-name "$ROLE" 2>"$HOME/err" </dev/null); code=$?
   err=$(<"$HOME/err"); expect_code 1; expect_err "No changes made"
@@ -77,6 +78,34 @@ test_statement_as_object() {
 test_service_principal_is_kept() {
   make_role "$(policy '{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}')"
   setup y; expect_code 0; [[ $(trust | jq -r '.Statement[0].Principal.Service') == ec2.amazonaws.com ]] || fail "service trust lost"
+}
+test_backup_before_update() {
+  local before dir user; before=$(policy "$LEGACY"); user="user-$ROLE"; make_role "$before"
+  aws iam create-user --user-name "$user" >/dev/null; aws iam attach-user-policy --user-name "$user" --policy-arn "$ADMIN"
+  setup y; expect_code 0; dir=$(backups); expect_err "saved in $dir"
+  [[ "$dir" =~ -[0-9]{8}T[0-9]{6}Z$ ]] || fail "no timestamp: $dir"
+  [[ $(stat -c %a "$dir" "$dir/iam-details.json" "$dir/trust-policy.json" | xargs) == "700 600 600" ]] || fail "backup is readable by others"
+  [[ "$(jq -Sc . "$dir/trust-policy.json")" == "$(jq -Sc . <<<"$before")" ]] || fail "trust policy not saved"
+  jq -e --arg r "$ROLE" --arg h "$HUB" '.RoleDetailList[] | select(.RoleName == $r) | (.AssumeRolePolicyDocument | tostring | contains($h) | not) and .AttachedManagedPolicies == []' "$dir/iam-details.json" >/dev/null || fail "role was not saved as it was before"
+  jq -e --arg u "$user" '.UserDetailList[] | select(.UserName == $u) | .AttachedManagedPolicies[0].PolicyName == "AdministratorAccess"' "$dir/iam-details.json" >/dev/null || fail "user not saved"
+}
+test_backup_before_create() { setup y; expect_code 0; jq -e .UserDetailList "$(backups)/iam-details.json" >/dev/null || fail "no backup"; }
+test_failed_backup_stops_update() {
+  local before; before=$(policy "$LEGACY"); make_role "$before"
+  FAIL_COMMAND="iam get-account-authorization-details" setup y; expect_code 1; expect_err "could not back up"; unchanged "$before"; is_admin && fail "admin attached"; return 0
+}
+test_failed_backup_stops_create() {
+  FAIL_COMMAND="iam get-account-authorization-details" setup y; expect_code 1; expect_err "could not back up"; trust 2>/dev/null && fail "role was created"; return 0
+}
+test_truncated_backup_stops() {
+  TRUNCATED_BACKUP='{"RoleDetailList": [{"Ro' setup y; expect_code 1; expect_err "could not back up"; trust 2>/dev/null && fail "role was created"; return 0
+}
+test_empty_backup_stops() {
+  TRUNCATED_BACKUP=' ' setup y; expect_code 1; expect_err "could not back up"; trust 2>/dev/null && fail "role was created"; return 0
+}
+test_undo_admin() {
+  make_role "$(policy "$(hub $ID)")"; setup y; expect_code 0
+  eval "$(grep -F 'aws iam detach-role-policy' <<<"$err")"; is_admin && fail "still admin"; return 0
 }
 test_undo_restores_policy() {
   local before; before=$(policy "$LEGACY"); make_role "$before"; make_admin
