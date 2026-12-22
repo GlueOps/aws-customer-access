@@ -12,7 +12,7 @@
 
 ```bash
 tests/run.sh
-docker run --rm -v "$PWD":/mnt koalaman/shellcheck:v0.11.0 setup-role.sh tests/run.sh tests/test.sh tests/bin/aws
+docker run --rm -v "$PWD":/mnt koalaman/shellcheck:v0.12.0 setup-role.sh tests/run.sh tests/test.sh tests/bin/aws
 ```
 
 moto does not enforce trust policies or external IDs. After changing the trust policy, also test in a real AWS account: assuming the role from the hub must work with the external ID and fail without it.

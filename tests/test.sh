@@ -20,7 +20,7 @@ policy() { local IFS=,; printf '{"Version":"2012-10-17","Statement":[%s]}' "$*";
 make_role() { aws iam create-role --role-name "$ROLE" --assume-role-policy-document "$1" >/dev/null || exit 1; }
 make_admin() { aws iam attach-role-policy --role-name "$ROLE" --policy-arn "$ADMIN" || exit 1; }
 trust() { aws iam get-role --role-name "$ROLE" --query Role.AssumeRolePolicyDocument --output json; }
-is_admin() { aws iam list-attached-role-policies --role-name "$ROLE" --output text | grep -q "$ADMIN"; }
+is_admin() { grep -q "$ADMIN" <<<"$(aws iam list-attached-role-policies --role-name "$ROLE" --output text)"; }
 
 # run <answer> <args...>: sets $code, $out (stdout) and $err (stderr)
 run() {

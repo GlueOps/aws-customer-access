@@ -1,4 +1,4 @@
-FROM amazon/aws-cli:2.31.0@sha256:3b018ce74732c98acf6f1de59b3a89587cb7f9eb6ea0d1447d1779091b2bf057
+FROM amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
 RUN dnf install -y -q jq && dnf clean all
 ENTRYPOINT ["bash"]
 WORKDIR /repo
