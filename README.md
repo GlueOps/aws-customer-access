@@ -10,9 +10,9 @@ It creates a role, `glueops-captain-role`, with the AWS managed policy `Administ
 
 ## GlueOps' AWS account
 
-**Production account ID: _to be published before v1.0.0_**
+**Production account ID: `775752986630`**
 
-Use this ID for `--hub-account-id`. If you were given a command with a different one, stop and contact GlueOps.
+This is the `--hub-account-id` in the command below. If you were given a command with a different one, stop and contact GlueOps.
 
 ## Run it
 
@@ -27,11 +27,11 @@ Open [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home) in that ac
 <!-- x-release-please-start-version -->
 ```bash
 curl -fsSLo setup-role.sh https://raw.githubusercontent.com/GlueOps/aws-customer-access/refs/tags/v0.0.0/setup-role.sh \
-  && bash setup-role.sh
+  && bash setup-role.sh --hub-account-id 775752986630
 ```
 <!-- x-release-please-end -->
 
-It asks for the values, shows what it will change, and changes nothing until you answer `y`. To read it first, open `setup-role.sh` after downloading. Release tags are immutable, so a version never changes.
+It asks for any other values, shows what it will change, and changes nothing until you answer `y`. To read it first, open `setup-role.sh` after downloading. Release tags are immutable, so a version never changes.
 
 When it finishes, send the role ARN it prints to GlueOps.
 
@@ -73,7 +73,7 @@ To end current sessions as well, choose **Revoke sessions** on the role. Deletin
 ### Onboard an account
 
 1. Generate an external ID with `uuidgen`, one per AWS account, and save it in the customer's record. Never let a customer choose it.
-2. Send the customer the command above with `--tenant-account-id`, `--external-id` and `--hub-account-id` filled in.
+2. Send the customer the command above with `--tenant-account-id` and `--external-id` added.
 3. When they send the role ARN, test it from the hub. Add this to `~/.aws/config`, where `glueops-access` is your hub SSO profile:
 
    ```ini
