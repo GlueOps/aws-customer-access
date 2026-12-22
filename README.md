@@ -25,7 +25,7 @@ Open [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home) in that ac
 
 <!-- x-release-please-start-version -->
 ```bash
-curl -fsSLo setup-role.sh https://raw.githubusercontent.com/GlueOps/aws-customer-access/refs/tags/v1.0.1/setup-role.sh \
+curl -fsSLo setup-role.sh https://raw.githubusercontent.com/GlueOps/aws-customer-access/refs/tags/v2.0.0/setup-role.sh \
   && bash setup-role.sh --hub-account-id 775752986630
 ```
 <!-- x-release-please-end -->
