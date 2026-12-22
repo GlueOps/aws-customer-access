@@ -12,10 +12,10 @@ usage() {
 Usage: bash setup-role.sh [options]
 
 Creates or updates an IAM role that lets GlueOps administer this AWS account.
-Shows every change and asks before making it. Asks for any value you leave out.
+Shows every change and asks before making it. Asks for the account IDs if you leave them out.
 
   --tenant-account-id ID   AWS account to give GlueOps access to (12 digits)
-  --external-id UUID       external ID provided by GlueOps
+  --external-id UUID       external ID (default: keep the role's current one, or generate one)
   --hub-account-id ID      GlueOps' AWS account (12 digits)
   --role-name NAME         role to create or update (default: $DEFAULT_ROLE_NAME)
   --help                   show this help
@@ -95,6 +95,7 @@ analyze_trust() {
           or (ours and ((plain and only_external_id) | not)))],
         deleted_principals: [$all[] | principals[] | select(test("^A(ID|RO)A[A-Z0-9]+$"))],
         external_ids: [$ours[] | external_ids[]],
+        current_external_ids: ([$ours[] | select(trusts($hub)) | external_ids[]] | unique),
         hub_without_external_id: any($ours[]; trusts($hub) and unconditional),
         hub_is_root: all($ours[]; all(principals[]; is_root($hub))),
         replaced_hubs: [$ours[] | select(trusts($hub) | not) | principals[]]
@@ -156,23 +157,33 @@ show_policies() {
 
 finish() {
   say ""
-  say "Done. Send this role ARN to GlueOps. They will confirm that access works:"
-  printf '%s\n' "$1"
+  say "Done. Send both of these to GlueOps. They will confirm that access works:"
+  printf 'Role ARN:    %s\nExternal ID: %s\n' "$1" "$external_id"
 }
 
-setup_role() {
-  local role role_arn attached has_admin trust_ok=false replaced_ids replaced_hubs
-  local hub_statement
-  hub_statement=$(jq -n --arg arn "arn:$partition:iam::$hub_account_id:root" --arg id "$external_id" '{
+generate_external_id() {
+  # macOS has no /proc.
+  external_id=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen) || die "could not generate an external ID. Pass one with --external-id."
+}
+
+make_hub_statement() {
+  jq -n --arg arn "arn:$partition:iam::$hub_account_id:root" --arg id "$external_id" '{
     Sid: "GlueOpsAccess",
     Effect: "Allow",
     Principal: {AWS: $arn},
     Action: "sts:AssumeRole",
     Condition: {StringEquals: {"sts:ExternalId": $id}}
-  }')
+  }'
+}
+
+setup_role() {
+  local role role_arn attached has_admin trust_ok=false replaced_ids replaced_hubs
+  local hub_statement
   role=$(get_role)
 
   if [[ -z "$role" ]]; then
+    if [[ -z "$external_id" ]]; then generate_external_id; fi
+    hub_statement=$(make_hub_statement)
     new_policy=$(jq '{Version: "2012-10-17", Statement: [.]}' <<<"$hub_statement")
     show_target "CREATE new role $role_name"
     say ""
@@ -194,6 +205,19 @@ setup_role() {
   role_arn=$(jq -r '.Arn' <<<"$role")
   old_policy=$(jq '.AssumeRolePolicyDocument' <<<"$role")
   analysis=$(analyze_trust <<<"$old_policy")
+  if [[ -z "$external_id" ]]; then
+    # Keep the current ID, because a new one would cut off GlueOps' access.
+    case $(jq '.current_external_ids | length' <<<"$analysis") in
+      0) generate_external_id ;;
+      1)
+        external_id=$(jq -r '.current_external_ids[0]' <<<"$analysis")
+        valid_external_id "$external_id" \
+          || die "the current external ID of $role_name is not a UUID: $external_id. Choose a new one with --external-id. No changes made."
+        ;;
+      *) die "$role_name has more than one external ID for GlueOps. Choose which to keep with --external-id. No changes made." ;;
+    esac
+  fi
+  hub_statement=$(make_hub_statement)
   attached=$(aws iam list-attached-role-policies --role-name "$role_name" --output json) \
     || die "could not list the policies attached to $role_name."
   has_admin=$(jq --arg arn "$admin_policy_arn" 'any(.AttachedPolicies[]; .PolicyArn == $arn)' <<<"$attached")
@@ -233,7 +257,8 @@ setup_role() {
       say "GlueOps loses access until it uses the new one."
     fi
     if [[ $(jq '.hub_without_external_id' <<<"$analysis") == true ]]; then
-      say "GlueOps is currently trusted without an external ID. This change requires one."
+      say "WARNING: GlueOps is currently trusted without an external ID. This change requires one,"
+      say "so GlueOps loses access until you send it the external ID."
     fi
     say "All other trust stays as it is."
   fi
@@ -284,8 +309,9 @@ main() {
     "AWS account ID to give GlueOps access to (12 digits)")
   hub_account_id=$(get_value --hub-account-id valid_account_id "$hub_account_id" \
     "GlueOps' AWS account ID (12 digits, provided by GlueOps)")
-  external_id=$(get_value --external-id valid_external_id "$external_id" \
-    "External ID (provided by GlueOps; do not make one up)")
+  if [[ -n "$external_id" ]] && ! valid_external_id "$external_id"; then
+    usage_error "--external-id is not valid: $external_id"
+  fi
   if [[ "$tenant_account_id" == "$hub_account_id" ]]; then
     usage_error "the tenant account and the GlueOps account are the same"
   fi

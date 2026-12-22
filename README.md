@@ -4,7 +4,7 @@
 
 ## What it grants
 
-It creates a role, `glueops-captain-role`, with the AWS managed policy `AdministratorAccess`. It trusts GlueOps' AWS account, and only with the external ID GlueOps gave you.
+It creates a role, `glueops-captain-role`, with the AWS managed policy `AdministratorAccess`. It trusts GlueOps' AWS account, and only when it sends the role's external ID, a random value that is different for every account.
 
 **GlueOps can administer everything in the account**, so use a dedicated AWS account with nothing else in it. What GlueOps does there is recorded in your CloudTrail.
 
@@ -20,7 +20,6 @@ You need:
 
 - To be signed in to the AWS account GlueOps will manage, as an administrator. This is usually **not** your organization's management account.
 - [GlueOps' AWS account ID](#glueops-aws-account).
-- The external ID, provided by GlueOps.
 
 Open [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home) in that account and run:
 
@@ -31,14 +30,14 @@ curl -fsSLo setup-role.sh https://raw.githubusercontent.com/GlueOps/aws-customer
 ```
 <!-- x-release-please-end -->
 
-It asks for any other values, shows what it will change, and changes nothing until you answer `y`. To read it first, open `setup-role.sh` after downloading. Release tags are immutable, so a version never changes.
+It asks for the ID of the AWS account to give access to, shows what it will change, and changes nothing until you answer `y`. To read it first, open `setup-role.sh` after downloading. Release tags are immutable, so a version never changes.
 
-When it finishes, send the role ARN it prints to GlueOps.
+When it finishes, send GlueOps the role ARN and external ID it prints. Neither is a password.
 
 | Option | Purpose |
 |---|---|
 | `--tenant-account-id` | The AWS account to give GlueOps access to. The script stops if you are signed in to a different one. |
-| `--external-id` | The external ID (UUID) provided by GlueOps. |
+| `--external-id` | The external ID to use, as a UUID. If you leave it out, the script keeps the role's current one or generates one. |
 | `--hub-account-id` | [GlueOps' AWS account ID](#glueops-aws-account). |
 | `--role-name` | Use a different role name. If GlueOps already runs a cluster in the account, keep the role that created it. |
 
@@ -72,9 +71,9 @@ To end current sessions as well, choose **Revoke sessions** on the role. Deletin
 
 ### Onboard an account
 
-1. Generate an external ID with `uuidgen`, one per AWS account, and save it in the customer's record. Never let a customer choose it.
-2. Send the customer the command above with `--tenant-account-id` and `--external-id` added.
-3. When they send the role ARN, test it from the hub. Add this to `~/.aws/config`, where `glueops-access` is your hub SSO profile:
+1. Send the customer the command above with `--tenant-account-id` added.
+2. They send back the role ARN and external ID. Before using them, **check that the account in the ARN is the one you expected, and that neither that account nor the external ID is already in another customer's record**. Then save both in the customer's record.
+3. Test it from the hub. Add this to `~/.aws/config`, where `glueops-access` is your hub SSO profile:
 
    ```ini
    [profile acmecorp]

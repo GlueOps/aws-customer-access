@@ -34,6 +34,7 @@ fail() { echo "  $*"; echo "  exit=$code"; echo "$err"; exit 1; }
 expect_code() { [[ $code -eq $1 ]] || fail "expected exit $1"; }
 expect_err() { [[ "$err" == *"$1"* ]] || fail "expected message: $1"; }
 expect_no_err() { [[ "$err" != *"$1"* ]] || fail "unexpected message: $1"; }
+expect_out() { [[ "$out" == "Role ARN:    arn:aws:iam::$TENANT:role/$ROLE"$'\n'"External ID: $1" ]] || fail "expected the ARN and external ID $1, got: $out"; }
 # Compares principals and external IDs, which is what decides access.
 expect_trust() {
   local got; got=$(trust | jq -c '[.Statement | if type=="array" then .[] else . end | [(.Principal.AWS | if type=="array" then .[0] else . end), .Condition.StringEquals["sts:ExternalId"]]]')
@@ -45,14 +46,14 @@ T_HUB='["arn:aws:iam::'$HUB':root","'$ID'"]' T_HUB2='["arn:aws:iam::'$HUB':root"
 
 test_create() {
   setup y; expect_code 0; expect_err "CREATE new role $ROLE"; expect_err "gives AWS account $HUB full administrator"; expect_trust "[$T_HUB]"; is_admin || fail "not admin"
-  [[ "$out" == "arn:aws:iam::$TENANT:role/$ROLE" ]] || fail "stdout should be only the ARN, got: $out"
+  expect_out $ID
 }
 test_default_role_name() {
   ROLE=glueops-captain-role
   run y --tenant-account-id $TENANT --hub-account-id $HUB --external-id $ID; expect_code 0; expect_trust "[$T_HUB]"
 }
 test_prompts_for_missing_values() {
-  run "$(printf '%s\n' bad $TENANT $HUB $ID y)" --role-name "$ROLE"; expect_code 0; expect_err "Try again"; expect_trust "[$T_HUB]"
+  run "$(printf '%s\n' bad $TENANT $HUB y)" --external-id $ID --role-name "$ROLE"; expect_code 0; expect_err "Try again"; expect_trust "[$T_HUB]"
 }
 test_declined_create() { setup n; expect_code 1; expect_err "No changes made"; trust 2>/dev/null && fail "role was created"; return 0; }
 test_no_answer_is_no() {
@@ -62,7 +63,7 @@ test_no_answer_is_no() {
 test_rerun_changes_nothing() {
   setup y; expect_code 0
   FAIL_COMMAND="iam update-assume-role-policy" setup n; expect_code 0; expect_err "already set up"
-  [[ "$out" == arn:* ]] || fail "no ARN printed"
+  expect_out $ID
 }
 test_update_keeps_other_trust() {
   make_role "$(policy "$LEGACY" "$VENDOR")"; make_admin
@@ -82,6 +83,42 @@ test_undo_restores_policy() {
   setup y; expect_code 0
   eval "$(grep -F 'aws iam update-assume-role-policy' <<<"$err")"; unchanged "$before"
 }
+setup_without_id() { run "$1" --tenant-account-id $TENANT --hub-account-id "${2:-$HUB}" --role-name "$ROLE"; }
+current_id() { trust | jq -r '.Statement[-1].Condition.StringEquals["sts:ExternalId"]'; }
+test_generates_external_id() {
+  setup_without_id y; expect_code 0
+  local first; first=$(current_id)
+  [[ "$first" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail "not a UUID: $first"
+  expect_out "$first"
+  setup_without_id n; expect_code 0; expect_err "already set up"; expect_out "$first"
+  ROLE="$ROLE-2"; setup_without_id y; expect_code 0; [[ "$(current_id)" != "$first" ]] || fail "same ID generated twice"
+}
+test_generates_external_id_when_migrating() {
+  make_role "$(policy "$LEGACY")"; make_admin
+  setup_without_id y; expect_code 0; expect_out "$(current_id)"; [[ "$(current_id)" == *-*-*-*-* ]] || fail "no ID set"
+}
+test_keeps_external_id_when_updating() {
+  make_role "$(policy "$(hub $ID)" "$(hub "" arn:aws:iam::$HUB:role/ci)")"
+  setup_without_id y; expect_code 0; expect_out $ID; expect_trust "[$T_HUB]"
+}
+test_new_hub_gets_new_external_id() {
+  setup y; setup_without_id y $OTHER; expect_code 0; [[ "$(current_id)" != "$ID" ]] || fail "reused the old hub's ID"
+}
+test_stops_on_weak_current_external_id() {
+  local before; before=$(policy "$(hub glueops)"); make_role "$before"; make_admin
+  setup_without_id y; expect_code 1; expect_err "not a UUID"; unchanged "$before"
+  setup y; expect_code 0; expect_trust "[$T_HUB]"
+}
+test_generates_external_id_without_proc() {
+  sed 's#/proc/sys/kernel/random/uuid#/nonexistent#' setup-role.sh >"$HOME/setup-role.sh"; mkdir "$HOME/bin"
+  printf '#!/bin/sh\necho 0AAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\n' >"$HOME/bin/uuidgen"; chmod +x "$HOME/bin/uuidgen"
+  out=$(PATH="$HOME/bin:$PATH" bash "$HOME/setup-role.sh" --tenant-account-id $TENANT --hub-account-id $HUB --role-name "$ROLE" 2>"$HOME/err" <<<y); code=$?
+  err=$(<"$HOME/err"); expect_code 0; expect_out 0AAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE
+}
+test_stops_on_several_external_ids() {
+  local before; before=$(policy "$(hub $ID)" "$(hub $ID2)"); make_role "$before"; make_admin
+  setup_without_id y; expect_code 1; expect_err "more than one external ID"; unchanged "$before"
+}
 test_different_external_id() {
   make_role "$(policy "$(hub $ID)")"; make_admin
   setup n $ID2; expect_code 1; expect_err "replaces the external ID $ID"; expect_no_err "removes access for"; expect_trust "[$T_HUB]"
@@ -89,7 +126,7 @@ test_different_external_id() {
 }
 test_hub_without_external_id_is_replaced() {
   make_role "$(policy "$(hub $ID)" "$(hub "" $HUB)" "$LEGACY")"; make_admin
-  setup y; expect_code 0; expect_err "without an external ID"; expect_trust "[$T_LEGACY,$T_HUB]"
+  setup y; expect_code 0; expect_err "without an external ID"; expect_err "loses access until you send"; expect_trust "[$T_LEGACY,$T_HUB]"
 }
 test_hub_role_principal_is_replaced() {
   make_role "$(policy "$(hub $ID arn:aws:iam::$HUB:role/ci)")"; make_admin
