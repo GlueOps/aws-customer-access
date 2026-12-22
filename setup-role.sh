@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 
-VERSION="0.0.0" # x-release-please-version
+VERSION="1.0.0" # x-release-please-version
 DEFAULT_ROLE_NAME="glueops-captain-role"
 
 export AWS_PAGER=""
