@@ -43,7 +43,7 @@ When it finishes, send GlueOps the role ARN and external ID it prints. Neither i
 
 ### If the role already exists
 
-The script updates it in place and keeps all other trust. It prints a command to undo each change. It stops without changing anything if the policy is one it does not know how to edit safely.
+The script updates it in place. If the role trusts your own account as a whole, which is how GlueOps used it with an access key, the script removes that trust. Anyone else in your account who uses the role that way, such as people using Switch Role or your own CI, loses it too. It keeps all other trust. It prints a command to undo each change. It stops without changing anything if the policy is one it does not know how to edit safely.
 
 Running it again is safe: if everything is already set up, it changes nothing.
 
@@ -58,11 +58,12 @@ The folder has no passwords or secret keys, but it does describe who has access 
 
 ## Remove the old user and key
 
-If GlueOps used an access key in this account before, the script leaves that access in place. **Wait until GlueOps confirms that the new access works**, then in the IAM console:
+If GlueOps used an access key in this account before, the script stops that key from using the role, but the IAM user is still an administrator. **Wait until GlueOps confirms that the new access works**, then in the IAM console:
 
 1. Open the old user (`captain-deployment-svc-account` or `dev-deployment-svc-account`) and **deactivate** its access key. You can reactivate it if something breaks.
 2. After a week or so, delete the user.
-3. Optional: in the role's trust policy, remove the statement that trusts your own account's `:root`. Leave the `GlueOpsAccess` statement.
+
+If you set up the role with v1.0.1 or older, run the script again as well. Those versions left the old trust in place.
 
 ## Revoke access
 
@@ -107,10 +108,15 @@ A custom `--role-name` must also be allowed by the hub's IAM permissions.
 
 Accounts set up with `legacy-prod-account-setup.sh` have an IAM user with an access key, and a role that trusts its own account.
 
-1. Run the script. The old access keeps working.
-2. Test access from the hub, as above.
-3. Set the external ID on the EKS module, which needs a version that supports it. Run OpenTofu with the **hub** profile (`AWS_PROFILE=glueops-access`), not the customer's. Move kubeconfigs to `--profile`. Check that `tofu plan` and `kubectl` work.
-4. Tell the customer that the new access works, and send them the steps to [remove the old user and key](#remove-the-old-user-and-key).
+**Running the script is the switch**: OpenTofu and kubectl stop working with the old key straight away.
+
+1. Upgrade the EKS module to a version that supports external IDs, and set a new external ID (`uuidgen`) on it. If the script has already been run in the account, use the ID it printed instead. The old key keeps working until step 3.
+2. Make sure your hub login works, and agree on a time with the customer.
+3. Have the customer run the script with `--external-id` set to the ID from step 1. Without it, the script generates a different one. If the cluster uses a role other than `glueops-captain-role`, add `--role-name` too.
+4. Test access from the hub, as above. Run OpenTofu with the **hub** profile (`AWS_PROFILE=glueops-access`), not the customer's, and move kubeconfigs to `--profile`. Clear the old keys from your shell and any `.env` file, because they override the profile, but keep a copy until step 5: AWS never shows a secret key again. Check that `tofu plan` and `kubectl` work.
+5. Tell the customer that the new access works, and send them the steps to [remove the old user and key](#remove-the-old-user-and-key).
+
+If the hub can't get in, ask the customer to run the undo command that the script printed. The old key then works again.
 
 ### Troubleshooting
 

@@ -68,7 +68,7 @@ get_role() {
 # Sorts a trust policy's statements into what this script recognizes. A policy field can be a single
 # value or a list, and a bare account ID means the same as its :root ARN.
 analyze_trust() {
-  jq --arg hub "$hub_account_id" '
+  jq --arg hub "$hub_account_id" --arg tenant "$tenant_account_id" '
     def list: if type == "array" then . else [.] end;
     def principals: (.Principal // {}) | if type == "object" then (.AWS // [] | list) else [.] end;
     def in_account($id): . == $id or test("^arn:[^:]+:(iam|sts)::" + $id + ":");
@@ -85,10 +85,15 @@ analyze_trust() {
     # The Sid also marks statements from an earlier run that used a different hub account.
     def ours: trusts($hub) or .Sid == "GlueOpsAccess";
 
+    # Trust in the tenant account itself, which GlueOps used with an IAM user before it had a hub account.
+    def old_trust: plain and unconditional and (principals[0] | is_root($tenant));
+
     (.Statement | list) as $all
     | [$all[] | select(ours)] as $ours
+    | [$all[] | select(old_trust)] as $old
     | {
-        others: ($all - $ours),
+        others: ($all - $ours - $old),
+        old: $old,
         ours: $ours,
         unsupported: [$all[] | select(
           has("NotPrincipal")
@@ -236,7 +241,7 @@ setup_role() {
     || die "could not list the policies attached to $role_name."
   has_admin=$(jq --arg arn "$admin_policy_arn" 'any(.AttachedPolicies[]; .PolicyArn == $arn)' <<<"$attached")
 
-  if jq -e --arg id "$external_id" '.unsupported == [] and .hub_is_root and (.ours | length) == 1
+  if jq -e --arg id "$external_id" '.unsupported == [] and .old == [] and .hub_is_root and (.ours | length) == 1
       and .external_ids == [$id]' <<<"$analysis" >/dev/null; then
     trust_ok=true
   fi
@@ -273,6 +278,11 @@ setup_role() {
     if [[ $(jq '.hub_without_external_id' <<<"$analysis") == true ]]; then
       say "WARNING: GlueOps is currently trusted without an external ID. This change requires one,"
       say "so GlueOps loses access until you send it the external ID."
+    fi
+    if [[ $(jq '.old | length' <<<"$analysis") -gt 0 ]]; then
+      say "WARNING: this removes the role's trust in this account itself, which GlueOps' old access key uses."
+      say "OpenTofu and kubectl stop working with that key. GlueOps must be ready to use the new access."
+      say "Anyone else in this account who uses this role loses it too, unless another statement names them."
     fi
     say "All other trust stays as it is."
   fi

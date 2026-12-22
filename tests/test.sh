@@ -68,12 +68,12 @@ test_rerun_changes_nothing() {
 }
 test_update_keeps_other_trust() {
   make_role "$(policy "$LEGACY" "$VENDOR")"; make_admin
-  setup y; expect_code 0; expect_err "UPDATE existing role"
-  expect_trust "[$T_LEGACY,$T_VENDOR,$T_HUB]"
+  setup y; expect_code 0; expect_err "UPDATE existing role"; expect_err "stop working with that key"
+  expect_trust "[$T_VENDOR,$T_HUB]"
 }
 test_statement_as_object() {
   make_role '{"Version":"2012-10-17","Statement":'"$LEGACY"'}'; make_admin
-  setup y; expect_code 0; expect_trust "[$T_LEGACY,$T_HUB]"
+  setup y; expect_code 0; expect_trust "[$T_HUB]"
 }
 test_service_principal_is_kept() {
   make_role "$(policy '{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}')"
@@ -106,6 +106,23 @@ test_empty_backup_stops() {
 test_undo_admin() {
   make_role "$(policy "$(hub $ID)")"; setup y; expect_code 0
   eval "$(grep -F 'aws iam detach-role-policy' <<<"$err")"; is_admin && fail "still admin"; return 0
+}
+test_rerun_removes_old_trust() {
+  make_role "$(policy "$LEGACY" "$(hub $ID)")"; make_admin
+  setup n; expect_code 1; expect_trust "[$T_LEGACY,$T_HUB]"
+  setup_without_id y; expect_code 0; expect_out $ID; expect_trust "[$T_HUB]"
+}
+test_old_trust_with_empty_condition() {
+  make_role "$(policy "$(jq -c '.Condition = {}' <<<"$LEGACY")")"; make_admin; setup y; expect_code 0; expect_trust "[$T_HUB]"
+}
+test_keeps_other_tenant_trust() {
+  local role='{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::'$TENANT':role/app"},"Action":"sts:AssumeRole"}'
+  local mfa; mfa=$(jq -c '.Condition = {Bool: {"aws:MultiFactorAuthPresent": "true"}}' <<<"$LEGACY")
+  local shared='{"Effect":"Allow","Principal":{"AWS":["arn:aws:iam::'$TENANT':root","arn:aws:iam::'$OTHER':root"]},"Action":"sts:AssumeRole"}'
+  local deny; deny=$(jq -c '.Effect = "Deny"' <<<"$LEGACY")
+  local before; before=$(policy "$role" "$mfa" "$shared" "$deny"); make_role "$before"; make_admin
+  setup y; expect_code 0; expect_no_err "stop working"
+  [[ "$(trust | jq -Sc '.Statement[:-1]')" == "$(jq -Sc '.Statement' <<<"$before")" ]] || fail "other trust in the tenant account was lost"
 }
 test_undo_restores_policy() {
   local before; before=$(policy "$LEGACY"); make_role "$before"; make_admin
@@ -155,7 +172,7 @@ test_different_external_id() {
 }
 test_hub_without_external_id_is_replaced() {
   make_role "$(policy "$(hub $ID)" "$(hub "" $HUB)" "$LEGACY")"; make_admin
-  setup y; expect_code 0; expect_err "without an external ID"; expect_err "loses access until you send"; expect_trust "[$T_LEGACY,$T_HUB]"
+  setup y; expect_code 0; expect_err "without an external ID"; expect_err "loses access until you send"; expect_trust "[$T_HUB]"
 }
 test_hub_role_principal_is_replaced() {
   make_role "$(policy "$(hub $ID arn:aws:iam::$HUB:role/ci)")"; make_admin
