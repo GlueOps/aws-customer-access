@@ -37,4 +37,4 @@ moto does not enforce trust policies or external IDs. After changing the trust p
 - The hub account ID is not built into the script, because production and dev use different hubs. The README publishes only the production one, and the script points customers there before they confirm.
 - There is no option to skip confirmation.
 - Unusual trust policies stop the script instead of being merged.
-- The script never removes or mentions the old IAM user, its key or the role's trust in its own account. Cleanup is manual and covered in the README.
+- The script removes the role's old trust in its own account by default, because anyone there who can assume roles could become an administrator. For an existing customer, running it is therefore the switch to the hub. It never touches or mentions the old IAM user; the README covers deleting it.
