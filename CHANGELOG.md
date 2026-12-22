@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/GlueOps/aws-customer-access/compare/v1.0.0...v1.0.1) (2026-12-22)
+
+
+### Miscellaneous Chores
+
+* **deps:** update the test tools ([ffcfccf](https://github.com/GlueOps/aws-customer-access/commit/ffcfccf0a278fe9c96591df5b4002a472757827f))
+
 ## 1.0.0 (2026-12-22)
 
 
